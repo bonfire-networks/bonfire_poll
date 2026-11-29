@@ -178,7 +178,7 @@
                     x-init={"$nextTick(() => w = #{pct})"}
                     :style="`width: ${w}%`"
                     class={[
-                      "h-full rounded-[inherit] motion-safe:transition-[width] motion-safe:duration-700 motion-safe:ease-[cubic-bezier(0.22,1,0.36,1)]",
+                      "h-full rounded-[inherit] motion-safe:transition-[width] motion-safe:duration-700 motion-safe:ease-out-expo",
                       "bg-(--poll-bar-winner)": @is_winner,
                       "bg-(--poll-bar)": !@is_winner
                     ]}

@@ -34,7 +34,11 @@
                   { transform: 'scale(1.1)' },
                   { transform: 'scale(1.3)' },
                   { transform: 'scale(1.1)' }
-                ], { duration: 260, easing: 'cubic-bezier(0.22, 1, 0.36, 1)' });
+                ], {
+                  duration: 260,
+                  // the house curve from the theme; the Web Animations API takes a resolved timing function, not var()
+                  easing: getComputedStyle(document.documentElement).getPropertyValue('--ease-out-expo').trim() || 'ease-out'
+                });
               }
               this.lastPulsedScore = checked.dataset.score;
             }

@@ -465,7 +465,7 @@
                               x-data="{ s: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 1 : 0.85, o: 0 }"
                               x-init="$nextTick(() => { s = 1; o = 1; })"
                               :style="`transform: scale(${s}); opacity: ${o}`"
-                              class="inline-flex items-center gap-1.5 text-[13px]/[18px] text-primary font-medium motion-safe:transition-all motion-safe:duration-300 motion-safe:ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:!opacity-100"
+                              class="inline-flex items-center gap-1.5 text-[13px]/[18px] text-primary font-medium motion-safe:transition-all motion-safe:duration-300 motion-safe:ease-out-expo motion-reduce:!opacity-100"
                               data-role="voted-indicator"
                             >
                               <Iconify.iconify icon="ph:check-circle-fill" class="size-4" />
