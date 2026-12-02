@@ -471,6 +471,7 @@ defmodule Bonfire.Poll.Votes do
                [
                  current_user: voter,
                  # FIXME: temp until we run fixtures with vote verb
+                 # TODO: who may vote, and who may propose options, as boundary dimensions with presets, the way groups and events set who may join or attend
                  verbs: [:vote]
                ]
            ) do
