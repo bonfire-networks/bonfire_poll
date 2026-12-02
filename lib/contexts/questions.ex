@@ -477,67 +477,37 @@ defmodule Bonfire.Poll.Questions do
     # Distinct voters count
     # voters_count = votes |> Enum.map(& &1.user_id) |> Enum.uniq() |> length()
 
-    is_public = Bonfire.Boundaries.object_public?(question)
+    # the shared builder does the content, media, interaction policy and addressing; the poll-specific fields are composed on top of its Note
+    question_obj_fun = fn main_obj, _context ->
+      {main_obj
+       |> Map.merge(%{
+         "type" => "Question",
+         "id" => URIs.canonical_url(question),
+         "endTime" => DatesTimes.to_iso8601(end_date(question.voting_dates || [])),
+         "closed" =>
+           if(voting_ended?(question),
+             do: DatesTimes.to_iso8601(end_date(question.voting_dates || []))
+           )
+         # "votersCount" => voters_count # TODO!
+       })
+       |> Map.put(options_key, options),
+       %{
+         #  TODO: we should prob publish during proposal period too?
+         published: DatesTimes.to_iso8601(List.first(question.voting_dates || []))
+       }}
+    end
 
-    %{mentions: mentions} =
-      recipients =
-      Bonfire.Federate.ActivityPub.AdapterUtils.determine_recipients(
-        subject,
-        question,
-        is_public
-      )
-
-    {context, reply_to} = Bonfire.Social.Threads.ap_prepare_context_and_reply_to(question)
-
-    # Use PostContents.ap_prepare_object_note for main content
-    main_obj =
-      Bonfire.Social.PostContents.ap_prepare_object_note(
-        actor,
-        verb,
-        question,
-        actor,
-        mentions,
-        context,
-        reply_to
-      )
-      |> Bonfire.Files.ap_merge_media(e(question, :media, nil))
-
-    # Compose Question object, merging main_obj and poll-specific fields
-    question_obj =
-      main_obj
-      |> Map.merge(%{
-        "type" => "Question",
-        "id" => URIs.canonical_url(question),
-        "endTime" => DatesTimes.to_iso8601(end_date(question.voting_dates || [])),
-        "closed" =>
-          if(voting_ended?(question),
-            do: DatesTimes.to_iso8601(end_date(question.voting_dates || []))
-          )
-        # "votersCount" => voters_count # TODO!
-      })
-      |> Map.put(options_key, options)
-
-    interaction_policy =
-      Bonfire.Federate.ActivityPub.AdapterUtils.ap_prepare_outgoing_interaction_policy(
-        actor,
-        question,
-        mentioned_characters: recipients[:mentioned_characters]
-      )
-
-    params =
-      %{
-        pointer: question.id,
-        local: true,
-        actor: actor,
-        #  TODO: we should prob publish during proposal period too?
-        published: DatesTimes.to_iso8601(List.first(question.voting_dates || [])),
-        object: Map.merge(question_obj, interaction_policy)
-      }
-      # to/cc/bcc/audience, on the activity and the object, in one place — a poll asked in a group
-      # belongs to that group exactly as a post does
-      |> Bonfire.Federate.ActivityPub.AdapterUtils.put_addressing(recipients)
-
-    ap_create_or_update_activity(verb, params)
+    with {:ok, params} <-
+           Bonfire.Federate.ActivityPub.AdapterUtils.ap_build_outgoing_object(
+             subject,
+             verb,
+             question,
+             question_obj_fun,
+             actor: actor,
+             content_subject: actor
+           ) do
+      ap_create_or_update_activity(verb, params)
+    end
   end
 
   defp ap_create_or_update_activity(:update, params), do: ActivityPub.update(params)
