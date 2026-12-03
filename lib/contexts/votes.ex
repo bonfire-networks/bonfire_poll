@@ -35,25 +35,30 @@ defmodule Bonfire.Poll.Votes do
        "This meets my needs and aligns with my values and goals"}
     ]
 
-  def get(subject, object, opts \\ []),
-    do:
-      Edges.get(
-        __MODULE__,
-        subject,
-        object,
-        opts
-        |> Keyword.put_new(:skip_boundary_check, true)
-      )
+  def get(subject, object, opts \\ []) do
+    if edges = maybe_module(Edges),
+      do:
+        edges.get(
+          __MODULE__,
+          subject,
+          object,
+          opts
+          |> Keyword.put_new(:skip_boundary_check, true)
+        ),
+      else: {:error, :not_found}
+  end
 
-  def get!(subject, object, opts \\ []),
-    do:
-      Edges.get!(
-        __MODULE__,
-        subject,
-        object,
-        opts
-        |> Keyword.put_new(:skip_boundary_check, true)
-      )
+  def get!(subject, object, opts \\ []) do
+    if edges = maybe_module(Edges),
+      do:
+        edges.get!(
+          __MODULE__,
+          subject,
+          object,
+          opts
+          |> Keyword.put_new(:skip_boundary_check, true)
+        )
+  end
 
   def by_voter(subject, opts \\ []) when is_map(subject) or is_binary(subject) do
     opts = to_options(opts)
@@ -170,11 +175,14 @@ defmodule Bonfire.Poll.Votes do
   def count(filters \\ [], opts \\ [])
 
   def count(filters, opts) when is_list(filters) and is_list(opts) do
-    Edges.count(__MODULE__, filters, opts)
+    if edges = maybe_module(Edges), do: edges.count(__MODULE__, filters, opts), else: 0
   end
 
-  def count(%{} = user, object) when is_struct(object) or is_binary(object),
-    do: Edges.count_for_subject(__MODULE__, user, object, skip_boundary_check: true)
+  def count(%{} = user, object) when is_struct(object) or is_binary(object) do
+    if edges = maybe_module(Edges),
+      do: edges.count_for_subject(__MODULE__, user, object, skip_boundary_check: true),
+      else: 0
+  end
 
   # total votes cast for a single object (e.g. a poll Choice) — counted via the vote-edge query
   # (like `for_choice`/`counts_for_questions`), NOT a `vote_count` mixin preload: Choice is a
@@ -557,7 +565,9 @@ defmodule Bonfire.Poll.Votes do
           skip_boundary_check: true
         ]
     )
-    |> Objects.preload_creator()
+    |> then(fn choices ->
+      if objects = maybe_module(Objects), do: objects.preload_creator(choices), else: choices
+    end)
     |> Enum.map(fn %{id: id} = choice ->
       {choice, choices_weights[id] || 1}
     end)
@@ -585,24 +595,29 @@ defmodule Bonfire.Poll.Votes do
   end
 
   defp do_create_vote_choice(voter, choice, weight, opts) do
-    # don't create an activity or set ACLs on each individual vote on a choice, since we do that in `send_vote_activity/4` instead
-    Edges.changeset_base_with_creator(Vote, voter, choice, opts)
-    |> Vote.changeset(%{vote_weight: weight || 1})
-    |> Edges.insert(voter, choice)
+    if edges = maybe_module(Edges) do
+      # don't create an activity or set ACLs on each individual vote on a choice, since we do that in `send_vote_activity/4` instead
+      edges.changeset_base_with_creator(Vote, voter, choice, opts)
+      |> Vote.changeset(%{vote_weight: weight || 1})
+      |> edges.insert(voter, choice)
+    else
+      {:error, :not_found}
+    end
   end
 
   def send_vote_activity(%{} = voter, %{} = question, registered_votes, opts) do
-    question =
-      Objects.preload_creator(question)
+    objects = maybe_module(Objects)
+
+    question = if objects, do: objects.preload_creator(question), else: question
 
     object_creator =
       opts[:object_creator] ||
-        Objects.object_creator(question)
+        if(objects, do: objects.object_creator(question))
 
     choice_creators =
       registered_votes
       |> List.wrap()
-      |> Enum.map(&Objects.object_creator(e(&1, :edge, :object, nil)))
+      |> Enum.map(&(objects && objects.object_creator(e(&1, :edge, :object, nil))))
 
     # Notify the question's creator and any chosen-option proposers, but never
     # the voter themselves. `maybe_creator_notification/3` only self-suppresses a
@@ -626,7 +641,11 @@ defmodule Bonfire.Poll.Votes do
         vote_activity
         |> Map.put(:votes, registered_votes)
         # federate the vote (see `ap_publish_activity/3`); no-op for remote voters
-        |> then(&Bonfire.Social.maybe_federate_and_gift_wrap_activity(voter, &1))
+        |> then(fn vote_activity ->
+          if social = maybe_module(Bonfire.Social),
+            do: social.maybe_federate_and_gift_wrap_activity(voter, vote_activity),
+            else: {:ok, vote_activity}
+        end)
 
       {:error, e} ->
         case get(voter, question) do
@@ -642,12 +661,16 @@ defmodule Bonfire.Poll.Votes do
   end
 
   defp do_create_vote_activity(voter, question, opts) do
-    Edges.changeset(Vote, voter, :vote, question, opts)
-    |> Edges.insert(voter, question)
+    if edges = maybe_module(Edges) do
+      edges.changeset(Vote, voter, :vote, question, opts)
+      |> edges.insert(voter, question)
+    else
+      {:error, :not_found}
+    end
   end
 
   defp query_base(filters, opts) do
-    Edges.query_parent(Vote, filters, opts)
+    if edges = maybe_module(Edges), do: edges.query_parent(Vote, filters, opts)
   end
 
   def query(filters, opts) do

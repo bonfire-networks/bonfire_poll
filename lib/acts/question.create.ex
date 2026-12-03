@@ -74,7 +74,11 @@ defmodule Bonfire.Poll.Question.Create do
         |> Map.put(:action, :insert)
         # |> maybe_overwrite_id(id)
         |> Epic.assign(epic, as, ...)
-        |> Work.add(:question)
+        |> then(fn epic ->
+          if work = Bonfire.Common.Extend.maybe_module(Work),
+            do: work.add(epic, :question),
+            else: epic
+        end)
     end
   end
 

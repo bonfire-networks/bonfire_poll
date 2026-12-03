@@ -26,12 +26,13 @@ defmodule Bonfire.Poll.Choices do
 
   def simple_create_and_put(index \\ nil, choices_or_choice_attrs, question_id, opts) do
     initial_index = index || 0
+    post_contents = maybe_module(Bonfire.Social.PostContents)
 
     choices_or_choice_attrs
     |> normalise_choices_input()
     |> Enum.with_index()
     |> Enum.map(fn {choice, i} ->
-      do_simple_create_and_put(i + initial_index, choice, question_id, opts)
+      do_simple_create_and_put(post_contents, i + initial_index, choice, question_id, opts)
     end)
     |> all_oks_or_error()
   end
@@ -122,24 +123,31 @@ defmodule Bonfire.Poll.Choices do
   end
 
   defp do_add_proposal(%Question{} = question, attrs, current_user, opts) do
-    with cs <-
-           Bonfire.Social.PostContents.cast(
+    with post_contents when is_atom(post_contents) <-
+           maybe_module(Bonfire.Social.PostContents) || {:error, :not_found},
+         objects when is_atom(objects) <-
+           maybe_module(Bonfire.Social.Objects) || {:error, :not_found},
+         cs <-
+           post_contents.cast(
              %Choice{},
              attrs,
              current_user,
              opts[:boundary] || "public",
              opts
            )
-           |> Bonfire.Social.Objects.cast_creator(current_user),
+           |> objects.cast_creator(current_user),
          {:ok, %{id: choice_id} = choice} <- repo().insert(cs),
          {:ok, _} <- put_choice(choice_id, question.id, :last) do
       {:ok, choice}
     end
   end
 
-  defp do_simple_create_and_put(index, attrs, question_id, opts) do
+  defp do_simple_create_and_put(nil, _index, _attrs, _question_id, _opts),
+    do: {:error, :not_found}
+
+  defp do_simple_create_and_put(post_contents, index, attrs, question_id, opts) do
     with cs <-
-           Bonfire.Social.PostContents.cast(
+           post_contents.cast(
              %Choice{},
              attrs,
              current_user(opts),

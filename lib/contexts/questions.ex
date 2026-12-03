@@ -47,8 +47,11 @@ defmodule Bonfire.Poll.Questions do
   end
 
   def changeset(question \\ %Bonfire.Poll.Question{}, attrs, opts) do
-    base_changeset(question, attrs)
-    |> Bonfire.Social.PostContents.cast(attrs, current_user(opts), opts[:boundary], opts)
+    changeset = base_changeset(question, attrs)
+
+    if post_contents = maybe_module(Bonfire.Social.PostContents),
+      do: post_contents.cast(changeset, attrs, current_user(opts), opts[:boundary], opts),
+      else: changeset
   end
 
   def base_changeset(question \\ %Bonfire.Poll.Question{}, attrs) do
@@ -84,9 +87,14 @@ defmodule Bonfire.Poll.Questions do
       to_options(opts_or_socket_or_current_user)
       |> Keyword.put_new(:verbs, [:read])
 
-    query([id: post_id], opts)
-    |> Objects.read(Keyword.put(opts, :skip_boundary_check, true))
-    |> repo().maybe_preload(choices: [:post_content])
+    query = query([id: post_id], opts)
+
+    if objects = maybe_module(Objects) do
+      objects.read(query, Keyword.put(opts, :skip_boundary_check, true))
+      |> repo().maybe_preload(choices: [:post_content])
+    else
+      {:error, :not_found}
+    end
   end
 
   @doc "Returns true if voting is currently open for the poll."
@@ -220,8 +228,11 @@ defmodule Bonfire.Poll.Questions do
   def list_by(by_user, opts \\ []) do
     # query FeedPublish
     # [posts_by: {by_user, &filter/3}]
-    Objects.maybe_filter(query_base(), {:creators, by_user})
-    |> list_paginated(to_options(opts) ++ [subject_user: by_user])
+    if objects = maybe_module(Objects),
+      do:
+        objects.maybe_filter(query_base(), {:creators, by_user})
+        |> list_paginated(to_options(opts) ++ [subject_user: by_user]),
+      else: []
   end
 
   @doc """
@@ -249,9 +260,11 @@ defmodule Bonfire.Poll.Questions do
     |> boundarise(main_object.id, opts)
     |> then(fn query ->
       # for the widget, which follows the instance's choice of local only or everywhere
-      if opts[:widget_origin],
+      feeds = if opts[:widget_origin], do: maybe_module(Bonfire.Social.Feeds)
+
+      if feeds,
         do:
-          Bonfire.Social.Feeds.maybe_widget_local_only(query, [
+          feeds.maybe_widget_local_only(query, [
             {:main_object, :id},
             {:created, :creator_id}
           ]),
@@ -325,8 +338,12 @@ defmodule Bonfire.Poll.Questions do
     closing_soon_circle_key(circle, limit)
   end
 
-  defp closing_soon_circle_key(circle, limit),
-    do: "widget_polls_closing_soon:#{circle}:#{limit}:#{Bonfire.Social.Feeds.widget_origin_key()}"
+  defp closing_soon_circle_key(circle, limit) do
+    origin_key =
+      if feeds = maybe_module(Bonfire.Social.Feeds), do: feeds.widget_origin_key()
+
+    "widget_polls_closing_soon:#{circle}:#{limit}:#{origin_key}"
+  end
 
   defp mostly_ended?([]), do: false
 
@@ -342,10 +359,12 @@ defmodule Bonfire.Poll.Questions do
 
   def list_paginated(filters, opts)
       when is_list(filters) or is_struct(filters) do
-    filters
-    # |> debug("filters")
-    |> query_paginated(opts)
-    |> Objects.list_paginated(opts)
+    query =
+      filters
+      # |> debug("filters")
+      |> query_paginated(opts)
+
+    if objects = maybe_module(Objects), do: objects.list_paginated(query, opts)
 
     # |> debug()
   end
@@ -357,8 +376,8 @@ defmodule Bonfire.Poll.Questions do
 
   def query_paginated(filters, opts)
       when is_list(filters) or is_struct(filters) do
-    Objects.list_query(filters, opts)
-    # |> proload([:post_content])  
+    if objects = maybe_module(Objects), do: objects.list_query(filters, opts)
+    # |> proload([:post_content])
   end
 
   # query_paginated(filters \\ [], current_user_or_socket_or_opts \\ [],  query \\ FeedPublish)
@@ -416,7 +435,9 @@ defmodule Bonfire.Poll.Questions do
 
   # Resolves a question's canonical URL to its local pointer ID, without fetching: remote questions have a `Peered` record, but local ones do NOT (Peered only records remote URIs) so for those, look up the cached AP object's pointer, or extract the pointer ULID embedded in the local canonical URL.
   defp pointer_id_by_uri(uri) do
-    case Bonfire.Federate.ActivityPub.Peered.get_by_uri(uri) do
+    peered = maybe_module(Bonfire.Federate.ActivityPub.Peered)
+
+    case peered && peered.get_by_uri(uri) do
       {:ok, %{id: id}} -> id
       _ -> pointer_id_by_ap_object(uri)
     end
@@ -424,8 +445,12 @@ defmodule Bonfire.Poll.Questions do
 
   defp pointer_id_by_ap_object(uri) do
     case ActivityPub.Object.get_cached(ap_id: uri) do
-      {:ok, %{pointer_id: id}} when is_binary(id) -> id
-      _ -> Bonfire.Federate.ActivityPub.AdapterUtils.pointer_id_from_url(uri)
+      {:ok, %{pointer_id: id}} when is_binary(id) ->
+        id
+
+      _ ->
+        if adapter_utils = maybe_module(Bonfire.Federate.ActivityPub.AdapterUtils),
+          do: adapter_utils.pointer_id_from_url(uri)
     end
   end
 
@@ -497,8 +522,10 @@ defmodule Bonfire.Poll.Questions do
        }}
     end
 
-    with {:ok, params} <-
-           Bonfire.Federate.ActivityPub.AdapterUtils.ap_build_outgoing_object(
+    with adapter_utils when not is_nil(adapter_utils) <-
+           maybe_module(Bonfire.Federate.ActivityPub.AdapterUtils),
+         {:ok, params} <-
+           adapter_utils.ap_build_outgoing_object(
              subject,
              verb,
              question,
@@ -643,25 +670,32 @@ defmodule Bonfire.Poll.Questions do
   # an edit leaves where a poll sits in its thread as it was, so only a new poll takes its `reply_to_id` from `inReplyTo`
   defp put_ap_reply_to(attrs, activity_data, question_data) do
     {_reply_to_ap_object, thread_under_id} =
-      Bonfire.Social.Threads.ap_receive_reply_to(activity_data, question_data)
+      if threads = maybe_module(Bonfire.Social.Threads),
+        do: threads.ap_receive_reply_to(activity_data, question_data),
+        else: {nil, nil}
 
     if thread_under_id, do: Map.put(attrs, :reply_to_id, thread_under_id), else: attrs
   end
 
   # Shared logic for boundary/circle/recipients extraction
   defp ap_receive_opts(creator, activity, question_data, attrs, extra_opts \\ []) do
-    is_public = Bonfire.Federate.ActivityPub.AdapterUtils.is_public?(activity)
-
-    direct_recipients =
-      Bonfire.Federate.ActivityPub.AdapterUtils.all_known_recipient_characters(question_data)
+    adapter_utils = maybe_module(Bonfire.Federate.ActivityPub.AdapterUtils)
 
     {boundary, to_circles} =
-      Bonfire.Federate.ActivityPub.AdapterUtils.recipients_boundary_circles(
-        direct_recipients,
-        activity,
-        is_public,
-        question_data["interactionPolicy"]
-      )
+      if adapter_utils do
+        is_public = adapter_utils.is_public?(activity)
+
+        direct_recipients = adapter_utils.all_known_recipient_characters(question_data)
+
+        adapter_utils.recipients_boundary_circles(
+          direct_recipients,
+          activity,
+          is_public,
+          question_data["interactionPolicy"]
+        )
+      else
+        {nil, []}
+      end
 
     [
       current_user: creator,

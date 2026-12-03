@@ -40,7 +40,11 @@ if Application.compile_env(:bonfire_api_graphql, :modularity) != :disabled and
 
       @desc "The poll's author."
       field :creator, :any_character do
-        resolve(&Bonfire.Social.API.GraphQL.resolve_creator/3)
+        resolve(fn parent, args, info ->
+          if graphql = Bonfire.Common.Extend.maybe_module(Bonfire.Social.API.GraphQL),
+            do: graphql.resolve_creator(parent, args, info),
+            else: {:ok, nil}
+        end)
       end
 
       # what the viewer did to this object (`:object_interactions`)
