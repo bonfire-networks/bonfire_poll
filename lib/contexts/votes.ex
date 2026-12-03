@@ -4,10 +4,8 @@ defmodule Bonfire.Poll.Votes do
   use Arrows
   import ActivityPub.Config, only: [is_in: 2]
   alias Bonfire.Poll.{Choices, Questions, Question, Vote}
-  alias Ecto.Changeset
   alias Bonfire.Social.Edges
   alias Bonfire.Social.Objects
-  alias Bonfire.Social.Feeds
 
   @behaviour Bonfire.Common.QueryModule
   @behaviour Bonfire.Common.ContextModule
@@ -575,7 +573,7 @@ defmodule Bonfire.Poll.Votes do
 
   def register_vote_choice(voter, question, choice, opts \\ [])
 
-  def register_vote_choice(%{} = voter, %{} = question, {choice, weight}, opts) do
+  def register_vote_choice(%{} = voter, %{} = _question, {choice, weight}, opts) do
     case do_create_vote_choice(voter, choice, weight, opts) do
       {:ok, vote} ->
         {:ok, vote}
@@ -706,7 +704,7 @@ defmodule Bonfire.Poll.Votes do
   def calculate_total(%{vote_weight: vote_weight} = _vote, weighting, sum),
     do: calculate_total(vote_weight, weighting, sum)
 
-  def calculate_total(%{vote: %{vote_weight: vote_weight} = vote}, weighting, sum),
+  def calculate_total(%{vote: %{vote_weight: vote_weight}}, weighting, sum),
     do: calculate_total(vote_weight, weighting, sum)
 
   def calculate_total(vote_weight, weighting, sum) do
@@ -751,7 +749,7 @@ defmodule Bonfire.Poll.Votes do
     |> calculate_average_base_score(length(votes))
   end
 
-  def get_average_emoji(total, num_voters, %{} = question, scores \\ scores()) do
+  def get_average_emoji(total, num_voters, %{} = _question, scores \\ scores()) do
     case calculate_average_base_score(total, num_voters) do
       nil -> find_score("∞", scores)
       value -> find_score(round(value), scores)

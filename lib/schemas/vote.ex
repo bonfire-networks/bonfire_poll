@@ -4,7 +4,6 @@ defmodule Bonfire.Poll.Vote do
     table_id: "7S0C10CRAT1CDEM0S0FC0NSENT",
     source: "bonfire_poll_vote"
 
-  require Needle.Changesets
   alias Bonfire.Poll.Vote
   alias Bonfire.Data.Edges.Edge
   import Ecto.Changeset

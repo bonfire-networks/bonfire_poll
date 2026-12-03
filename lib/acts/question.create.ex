@@ -19,7 +19,6 @@ defmodule Bonfire.Poll.Question.Create do
   alias Bonfire.Epics.Epic
   alias Bonfire.Poll.Questions
 
-  alias Ecto.Changeset
   use Arrows
   import Bonfire.Epics
   # import Untangle

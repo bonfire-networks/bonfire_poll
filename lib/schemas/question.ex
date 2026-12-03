@@ -43,7 +43,6 @@ defmodule Bonfire.Poll.Question.Migration do
   @moduledoc false
   use Ecto.Migration
   import Needle.Migration
-  alias Bonfire.Poll.Question
 
   defp make_question_table(exprs) do
     quote do

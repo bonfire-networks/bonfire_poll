@@ -4,7 +4,6 @@ defmodule Bonfire.Poll.Choices do
   alias Bonfire.Poll.Question
   alias Bonfire.Poll.Questions
   alias Bonfire.Poll.Choice
-  alias Bonfire.Epics.Epic
 
   # TODO?
   # def upsert(options \\ []) do

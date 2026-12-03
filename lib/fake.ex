@@ -14,7 +14,9 @@ defmodule Bonfire.Poll.Fake do
       Keyword.merge(
         [
           question_attrs: Map.merge(default, attrs),
-          current_user: opts[:current_user] || Bonfire.Me.Fake.fake_user!(),
+          current_user:
+            opts[:current_user] ||
+              Bonfire.Common.Extend.maybe_module(Bonfire.Me.Fake).fake_user!(),
           boundary: opts[:boundary] || "public"
         ],
         opts

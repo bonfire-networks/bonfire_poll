@@ -8,7 +8,6 @@ defmodule Bonfire.Poll.Questions do
   alias Bonfire.Poll.Question
   alias Bonfire.Poll.Choices
   alias Bonfire.Poll.Votes
-  alias Bonfire.Epics.Epic
   alias Bonfire.Social.Objects
 
   @behaviour Bonfire.Common.QueryModule

@@ -3,8 +3,7 @@ defmodule Bonfire.Poll.HomeLive do
 
   on_mount {LivePlugs, [Bonfire.UI.Me.LivePlugs.LoadCurrentUser]}
 
-  alias Bonfire.Poll.{Questions, Question}
-  alias Bonfire.Poll.{WeightSelector, PhaseSelector}
+  alias Bonfire.Poll.Question
 
   def mount(_params, _session, socket) do
     changeset = Question.changeset(%{})
