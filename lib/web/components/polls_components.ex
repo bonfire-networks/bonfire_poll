@@ -49,6 +49,11 @@ defmodule Bonfire.Poll.QuestionTimeLabelLive do
   @moduledoc "Localised time label for a poll phase."
   use Bonfire.UI.Common.Web, :stateless_component
 
+  prop phase, :string, required: true
+  prop start_date, :any, required: true
+  prop current_time, :any, required: true
+  prop dates, :list, default: []
+
   def phases do
     %{
       "proposal" => l("Proposal Phase"),
