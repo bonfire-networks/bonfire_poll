@@ -315,7 +315,7 @@ defmodule Bonfire.Poll.Questions do
     end
   end
 
-  defp closing_soon_cached(limit, as_circle_opts, cache_key, opts \\ []) do
+  defp closing_soon_cached(limit, as_circle_opts, cache_key, opts) do
     Cache.maybe_apply_cached(
       &do_closing_soon/2,
       [limit, as_circle_opts],
@@ -677,7 +677,7 @@ defmodule Bonfire.Poll.Questions do
   end
 
   # Shared logic for boundary/circle/recipients extraction
-  defp ap_receive_opts(creator, activity, question_data, attrs, extra_opts \\ []) do
+  defp ap_receive_opts(creator, activity, question_data, attrs, extra_opts) do
     adapter_utils = maybe_module(Bonfire.Federate.ActivityPub.AdapterUtils)
 
     {boundary, to_circles} =

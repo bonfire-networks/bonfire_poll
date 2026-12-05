@@ -756,7 +756,7 @@ defmodule Bonfire.Poll.Votes do
     end
   end
 
-  defp find_score(value, scores \\ scores()) do
+  defp find_score(value, scores) do
     Enum.find(scores, fn
       {^value, _, _, _} -> true
       _ -> false
