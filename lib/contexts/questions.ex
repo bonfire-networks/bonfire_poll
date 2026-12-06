@@ -42,6 +42,9 @@ defmodule Bonfire.Poll.Questions do
   end
 
   defp run_epic(type, options, module \\ __MODULE__, on \\ :question) do
+    # settings: acts read the user's settings (eg. to check which modules are enabled for them)
+    options = repo().maybe_preload_in_opts(options, :current_user, :settings)
+
     Bonfire.Epics.run_epic(module, type, Keyword.put(options, :on, on))
   end
 
@@ -462,9 +465,7 @@ defmodule Bonfire.Poll.Questions do
   - question: poll question struct
   """
   def ap_publish_activity(subject, verb, question) do
-    {:ok, actor} =
-      ActivityPub.Actor.get_cached(pointer: subject)
-      |> repo().maybe_preload([:shared_user, character: [:peered]], prune: true)
+    subject = Bonfire.Federate.ActivityPub.AdapterUtils.ap_outgoing_subject(subject, question)
 
     # Preload choices and votes
     question =
@@ -528,9 +529,7 @@ defmodule Bonfire.Poll.Questions do
              subject,
              verb,
              question,
-             question_obj_fun,
-             actor: actor,
-             content_subject: actor
+             question_obj_fun
            ) do
       ap_create_or_update_activity(verb, params)
     end

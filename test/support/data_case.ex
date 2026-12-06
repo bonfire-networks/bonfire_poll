@@ -15,7 +15,6 @@ defmodule Bonfire.Poll.DataCase do
   """
 
   use ExUnit.CaseTemplate
-  import Bonfire.Poll
 
   using do
     quote do

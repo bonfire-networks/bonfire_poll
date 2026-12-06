@@ -17,8 +17,6 @@ defmodule Bonfire.Poll.ChannelCase do
 
   use ExUnit.CaseTemplate
 
-  import Bonfire.Poll
-
   using do
     quote do
       # Import conveniences for testing with channels
