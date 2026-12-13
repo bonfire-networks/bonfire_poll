@@ -4,7 +4,6 @@
   <Form
     for={%{}}
     as={:post}
-    action="Bonfire.Poll:create_poll"
     opts={
       autocomplete: "off",
       "phx-change": "Bonfire.UI.Common.SmartInput:validate",
