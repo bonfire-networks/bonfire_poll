@@ -25,11 +25,9 @@ defmodule Bonfire.Poll.Questions do
   def default_voting_format, do: Config.get([:bonfire_poll, :default_voting_format], "single")
 
   def create(options \\ []) do
-    # TODO: sanitise HTML to a certain extent depending on is_admin and/or boundaries
-
     # a poll's options are its primary content, so (like Mastodon) don't require a body
     with {:ok, question} <-
-           run_epic(:create, options ++ [do_not_strip_html: true, content_optional: true]) do
+           run_epic(:create, options ++ [content_optional: true]) do
       # #  TODO: add in an Epic instead?
       # Choices.simple_create_and_put(options[:question_attrs][:choices] || [], question, options)
       # |> debug("choices added")

@@ -229,6 +229,33 @@ defmodule Bonfire.Poll.QuestionsTest do
 
     import Ecto.Query
 
+    test "a question's text is stored without a script or event handler" do
+      user = Bonfire.Me.Fake.fake_user!()
+
+      attrs = %{
+        choices: %{"0" => %{name: "Yes"}, "1" => %{name: "No"}},
+        post_content: %{
+          html_body: "<p onclick=\"alert(2)\">Safe question</p><script>alert(1)</script>"
+        }
+      }
+
+      assert {:ok, question} =
+               Bonfire.Poll.Questions.create(
+                 current_user: user,
+                 question_attrs: attrs,
+                 boundary: "public"
+               )
+
+      %{post_content: content} =
+        Bonfire.Common.Repo.get!(Bonfire.Poll.Question, question.id)
+        |> Bonfire.Common.Repo.preload(:post_content)
+
+      # the positive first, so a question that stored nothing cannot pass the refutes below
+      assert content.html_body =~ "Safe question"
+      refute content.html_body =~ "<script"
+      refute content.html_body =~ "onclick"
+    end
+
     test "submitting a Quick poll persists Question + Activity + 2 choices" do
       user = Bonfire.Me.Fake.fake_user!()
 
