@@ -481,7 +481,8 @@ defmodule Bonfire.Poll.Votes do
                  verbs: [:vote]
                ]
            ) do
-      vote(voter, question, choices, opts)
+      # already checked for `:vote` by the read above
+      do_vote(voter, question, choices, opts)
     else
       _ ->
         error(question, l("Sorry, you cannot vote on this"))
@@ -489,19 +490,27 @@ defmodule Bonfire.Poll.Votes do
   end
 
   def vote(voter, question, choices, opts) do
+    if Bonfire.Boundaries.can?(voter, :vote, question) do
+      do_vote(voter, question, choices, opts)
+    else
+      error(question, l("Sorry, you cannot vote on this"))
+    end
+  end
+
+  defp do_vote(voter, question, choices, opts) do
     if not Bonfire.Poll.Questions.voting_open?(question) do
       {:error, "Voting is not open for this poll"}
     else
-      voting_format =
-        Map.get(question, :voting_format, nil) || Bonfire.Poll.Questions.default_voting_format()
+      voting_format = voting_format(question)
 
       if voting_format == "single" and length(choices) > 1 do
         {:error, "Only one choice allowed for single-choice polls"}
       else
         # multiple choice
-        with {:ok, votes} when is_list(votes) <-
-               choices
-               |> load_choices(voter, opts)
+        with {:ok, loaded_choices} <- load_choices(question, choices, voter, opts),
+             :ok <- maybe_replace_previous_vote(voter, question, voting_format, loaded_choices),
+             {:ok, votes} when is_list(votes) <-
+               loaded_choices
                |> Enum.map(&register_vote_choice(voter, question, &1, opts))
                |> all_oks_or_error(),
              {:ok, vote_activity} <- send_vote_activity(voter, question, votes, opts) do
@@ -511,6 +520,29 @@ defmodule Bonfire.Poll.Votes do
       end
     end
   end
+
+  defp voting_format(question),
+    do: Map.get(question, :voting_format, nil) || Bonfire.Poll.Questions.default_voting_format()
+
+  # a person holds one vote on a single-choice poll, so a new ballot replaces the last one (other formats keep theirs): this deletes the pointers of the voter's earlier votes, so the `Vote` rows and their edges go with them
+  defp maybe_replace_previous_vote(voter, question, "single", [_ | _] = loaded_choices) do
+    kept_ids = Enum.map(loaded_choices, fn {choice, _weight} -> id(choice) end)
+
+    old_vote_ids =
+      from(e in Bonfire.Data.Edges.Edge,
+        join: r in Bonfire.Data.Assort.Ranked,
+        on: r.item_id == e.object_id,
+        where:
+          e.table_id == ^Bonfire.Common.Types.table_id(Vote) and e.subject_id == ^id(voter) and
+            r.scope_id == ^id(question) and r.item_id not in ^kept_ids,
+        select: e.id
+      )
+
+    repo().delete_all(from(p in Needle.Pointer, where: p.id in subquery(old_vote_ids)))
+    :ok
+  end
+
+  defp maybe_replace_previous_vote(_voter, _question, _format, _loaded_choices), do: :ok
 
   defp voted_cache_key(voter), do: "poll_voted_question_ids:#{id(voter)}"
 
@@ -543,19 +575,78 @@ defmodule Bonfire.Poll.Votes do
     end
   end
 
-  defp load_choices(choices_weights, voter, opts) do
-    choices_weights =
-      List.wrap(choices_weights)
-      |> Enum.reduce(%{}, fn
-        %{choice_id: cid, weight: w}, acc -> Map.put(acc, cid, w)
-        %{choice_id: cid}, acc -> Map.put(acc, cid, 1)
-        _, acc -> acc
-      end)
+  # The whole ballot is refused if any id is not a choice ranked under this question, or any score is off the scale. The boundary check stays skipped for the choices themselves, because the `:vote` check on the question covers its own choices.
+  defp load_choices(question, choices_weights, voter, opts) do
+    with {:ok, weights} <- ballot_weights(choices_weights, voting_format(question)),
+         choice_ids = Map.keys(weights),
+         :ok <- ensure_own_choices(question, choice_ids) do
+      load_own_choices(choice_ids, weights, voter, opts)
+    end
+  end
 
-    # assumes choices contains choice IDs as key and weight as values
-    choices_weights
+  defp ensure_own_choices(_question, []), do: :ok
+
+  defp ensure_own_choices(question, choice_ids) do
+    own_count =
+      from(r in Bonfire.Data.Assort.Ranked,
+        where: r.scope_id == ^id(question) and r.item_id in ^choice_ids,
+        select: count(r.item_id, :distinct)
+      )
+      |> repo().one()
+
+    if own_count == length(choice_ids),
+      do: :ok,
+      else: {:error, l("Some of these options are not part of this poll")}
+  end
+
+  # `%{choice_id => weight}`, with every id a valid ID and every weight checked against the format
+  defp ballot_weights(choices_weights, format) do
+    List.wrap(choices_weights)
+    |> Enum.reduce_while({:ok, %{}}, fn
+      %{choice_id: cid} = entry, {:ok, acc} ->
+        with choice_id when is_binary(choice_id) <- Types.uid(cid),
+             {:ok, weight} <- checked_weight(format, Map.get(entry, :weight)) do
+          {:cont, {:ok, Map.put(acc, choice_id, weight)}}
+        else
+          nil -> {:halt, {:error, l("Some of these options are not part of this poll")}}
+          error -> {:halt, error}
+        end
+
+      _, acc ->
+        {:cont, acc}
+    end)
+  end
+
+  # only a weighted poll takes a score, from the `scores/0` scale (Block is sent as "∞" and stored as `nil`); every other format counts each vote as 1
+  defp checked_weight("weighted_multiple", weight) when weight in [nil, ""], do: {:ok, 1}
+
+  defp checked_weight("weighted_multiple", weight) do
+    allowed = Enum.map(scores(), &elem(&1, 0))
+
+    with {:ok, parsed} <- parse_weight(weight),
+         true <- parsed in allowed do
+      {:ok, parsed}
+    else
+      _ -> {:error, l("That score is not on the scale")}
+    end
+  end
+
+  defp checked_weight(_format, _weight), do: {:ok, 1}
+
+  defp parse_weight(weight) when is_integer(weight) or weight == "∞", do: {:ok, weight}
+
+  defp parse_weight(weight) when is_binary(weight) do
+    case Integer.parse(weight) do
+      {int, ""} -> {:ok, int}
+      _ -> :error
+    end
+  end
+
+  defp parse_weight(_), do: :error
+
+  defp load_own_choices(choice_ids, weights, voter, opts) do
+    choice_ids
     #  TODO: if choices are already loaded, use those (and maybe re-check boundaries) instead of reloading them
-    |> Map.keys()
     |> Bonfire.Boundaries.load_pointers!(
       opts ++
         [
@@ -566,8 +657,11 @@ defmodule Bonfire.Poll.Votes do
     |> then(fn choices ->
       if objects = maybe_module(Objects), do: objects.preload_creator(choices), else: choices
     end)
-    |> Enum.map(fn %{id: id} = choice ->
-      {choice, choices_weights[id] || 1}
+    |> Enum.map(fn %{id: id} = choice -> {choice, weights[id]} end)
+    |> then(fn loaded ->
+      if length(loaded) == length(choice_ids),
+        do: {:ok, loaded},
+        else: {:error, l("Some of these options are not part of this poll")}
     end)
   end
 

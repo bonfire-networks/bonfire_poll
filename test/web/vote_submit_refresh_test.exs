@@ -34,6 +34,29 @@ defmodule Bonfire.Poll.Web.VoteSubmitRefreshTest do
     q
   end
 
+  test "a vote only counts on the poll's own choices", %{conn: conn, me: me} do
+    q = open_single(me)
+
+    {:ok, other} =
+      fake_question_with_choices(%{}, [%{name: "Elsewhere"}], current_user: fake_user!())
+
+    foreign = hd(other.choices)
+
+    conn
+    |> visit("/discussion/#{q.id}")
+    |> wait_async()
+    |> unwrap(fn view ->
+      view
+      |> Phoenix.LiveViewTest.element("form[data-role=poll]")
+      |> Phoenix.LiveViewTest.render_submit(%{
+        "votes" => %{"0" => %{"choice_id" => foreign.id, "weight" => "1"}}
+      })
+    end)
+
+    assert Bonfire.Poll.Votes.for_choice(foreign) == []
+    assert Bonfire.Poll.Votes.by_voter(me) == []
+  end
+
   test "casting a vote replaces the voting form with the results view", %{conn: conn, me: me} do
     q = open_single(me)
 

@@ -103,6 +103,73 @@ if Application.compile_env(:bonfire_api_graphql, :modularity) != :disabled do
       assert get_in(result, [:data, "vote"]) == nil
     end
 
+    test "a vote only counts on the poll's own choices" do
+      author = fake_user!()
+      voter = fake_user!()
+      {:ok, poll} = open_poll(author)
+      {:ok, other} = open_poll(fake_user!())
+      foreign = hd(other.choices)
+      own = hd(poll.choices)
+
+      {:ok, accepted} = run_vote(poll, own.id, "1", voter)
+      refute accepted[:errors]
+
+      {:ok, result} = run_vote(poll, foreign.id, "1", voter)
+
+      assert result[:errors]
+      assert Bonfire.Poll.Votes.for_choice(foreign) == []
+    end
+
+    test "a score off the scale is refused" do
+      author = fake_user!()
+      voter = fake_user!()
+
+      {:ok, poll} =
+        fake_question_with_choices(
+          %{voting_format: "weighted_multiple", voting_dates: [DateTime.utc_now()]},
+          [%{name: "Option A"}],
+          current_user: author
+        )
+
+      choice = hd(poll.choices)
+
+      {:ok, result} = run_vote(poll, choice.id, "1000000", voter)
+
+      assert result[:errors]
+      assert Bonfire.Poll.Votes.for_choice(choice) == []
+    end
+
+    test "a second vote on a single-choice poll replaces the first" do
+      voter = fake_user!()
+
+      {:ok, poll} =
+        fake_question_with_choices(
+          %{voting_format: "single", voting_dates: [DateTime.utc_now()]},
+          [%{name: "Option A"}, %{name: "Option B"}],
+          current_user: fake_user!()
+        )
+
+      [a, b] = poll.choices
+
+      {:ok, first} = run_vote(poll, a.id, "1", voter)
+      refute first[:errors]
+      {:ok, second} = run_vote(poll, b.id, "1", voter)
+      refute second[:errors]
+
+      assert Bonfire.Poll.Votes.for_choice(a) == []
+      assert [_] = Bonfire.Poll.Votes.for_choice(b)
+    end
+
+    defp run_vote(poll, choice_id, weight, voter) do
+      Absinthe.run(@vote, Schema,
+        variables: %{
+          "poll_id" => poll.id,
+          "votes" => [%{"choice_id" => choice_id, "weight" => weight}]
+        },
+        context: Schema.context(%{current_user: voter})
+      )
+    end
+
     defp open_poll(author) do
       fake_question_with_choices(
         %{voting_dates: [DateTime.utc_now()]},

@@ -222,7 +222,10 @@ defmodule Bonfire.Poll.VotesTest do
 
       {:ok, question} =
         fake_question_with_choices(
-          %{voting_dates: [DateTime.utc_now(), DateTime.add(DateTime.utc_now(), 3600, :second)]},
+          %{
+            voting_format: "weighted_multiple",
+            voting_dates: [DateTime.utc_now(), DateTime.add(DateTime.utc_now(), 3600, :second)]
+          },
           choices,
           current_user: user
         )
@@ -243,6 +246,194 @@ defmodule Bonfire.Poll.VotesTest do
 
       # the re-vote must not leave a second vote behind, or which one `Votes.get` returns (and what gets counted) is down to the order the database happens to return them in
       assert [_] = Votes.for_choice(choice)
+    end
+  end
+
+  describe "a ballot only counts on the poll's own choices" do
+    setup do
+      author = fake_user!()
+      voter = fake_user!()
+
+      {:ok, open} =
+        fake_question_with_choices(
+          %{voting_format: "multiple", voting_dates: [DateTime.utc_now()]},
+          [%{name: "A"}, %{name: "B"}],
+          current_user: author
+        )
+
+      {:ok, %{open: open, voter: voter, author: author}}
+    end
+
+    test "a vote on the poll's own choice still counts", %{open: open, voter: voter} do
+      [a, _b] = open.choices
+      assert {:ok, _} = Votes.vote(voter, open, [%{choice_id: a.id, weight: 1}])
+      assert [_] = Votes.for_choice(a)
+    end
+
+    test "a choice of a closed poll is refused", %{open: open, voter: voter} do
+      past_start = DateTime.utc_now() |> DateTime.add(-7200, :second)
+      past_end = DateTime.utc_now() |> DateTime.add(-3600, :second)
+
+      {:ok, closed} =
+        fake_question_with_choices(
+          %{voting_format: "multiple", voting_dates: [past_start, past_end]},
+          [%{name: "C"}],
+          current_user: fake_user!()
+        )
+
+      [foreign] = closed.choices
+      [a, _b] = open.choices
+
+      assert {:error, _} = Votes.vote(voter, open, [%{choice_id: foreign.id, weight: 1}])
+      assert Votes.for_choice(foreign) == []
+
+      # the whole ballot is refused, including its valid part
+      assert {:error, _} =
+               Votes.vote(voter, open, [
+                 %{choice_id: a.id, weight: 1},
+                 %{choice_id: foreign.id, weight: 1}
+               ])
+
+      assert Votes.for_choice(a) == []
+      assert Votes.for_choice(foreign) == []
+    end
+
+    test "a choice of a poll the voter cannot read is refused", %{open: open, voter: voter} do
+      {:ok, private} =
+        fake_question_with_choices(
+          %{voting_format: "multiple", voting_dates: [DateTime.utc_now()]},
+          [%{name: "P"}],
+          current_user: fake_user!(),
+          boundary: "mentions"
+        )
+
+      [foreign] = private.choices
+
+      assert {:error, _} = Votes.vote(voter, open, [%{choice_id: foreign.id, weight: 1}])
+      assert Votes.for_choice(foreign) == []
+    end
+
+    test "a post id in place of a choice id is refused", %{
+      open: open,
+      voter: voter,
+      author: author
+    } do
+      {:ok, post} =
+        Bonfire.Posts.publish(
+          current_user: author,
+          post_attrs: %{post_content: %{html_body: "not a choice"}},
+          boundary: "public"
+        )
+
+      assert {:error, _} = Votes.vote(voter, open, [%{choice_id: post.id, weight: 1}])
+      assert Votes.for_choice(post) == []
+      assert Votes.by_voter(voter) == []
+    end
+  end
+
+  describe "scores stay on the scale" do
+    defp weighted_poll(format) do
+      fake_question_with_choices(
+        %{voting_format: format, voting_dates: [DateTime.utc_now()]},
+        [%{name: "A"}],
+        current_user: fake_user!()
+      )
+    end
+
+    test "a score off the scale is refused on a weighted poll" do
+      {:ok, question} = weighted_poll("weighted_multiple")
+      [choice] = question.choices
+      voter = fake_user!()
+
+      assert {:error, _} =
+               Votes.vote(voter, question, [%{choice_id: choice.id, weight: 1_000_000}])
+
+      assert {:error, _} =
+               Votes.vote(voter, question, [%{choice_id: choice.id, weight: "1000000"}])
+
+      assert {:error, _} = Votes.vote(voter, question, [%{choice_id: choice.id, weight: "abc"}])
+      assert Votes.for_choice(choice) == []
+    end
+
+    test "every score on the scale is accepted on a weighted poll, Block included" do
+      for weight <- [-2, -1, 0, 1, 2, "2", "-1", "∞"] do
+        {:ok, question} = weighted_poll("weighted_multiple")
+        [choice] = question.choices
+        voter = fake_user!()
+
+        assert {:ok, _} = Votes.vote(voter, question, [%{choice_id: choice.id, weight: weight}]),
+               "weight #{inspect(weight)} should be accepted"
+
+        expected = if weight == "∞", do: nil, else: String.to_integer("#{weight}")
+        assert {:ok, %{vote_weight: ^expected}} = Votes.get(voter, choice)
+      end
+    end
+
+    test "any weight sent on a single-choice or multiple-choice poll is stored as 1" do
+      for format <- ["single", "multiple"] do
+        {:ok, question} = weighted_poll(format)
+        [choice] = question.choices
+        voter = fake_user!()
+
+        assert {:ok, _} =
+                 Votes.vote(voter, question, [%{choice_id: choice.id, weight: 1_000_000}])
+
+        assert {:ok, %{vote_weight: 1}} = Votes.get(voter, choice)
+      end
+    end
+  end
+
+  describe "one vote per person on a single-choice poll" do
+    test "a second vote replaces the first, and leaves other voters' votes alone" do
+      {:ok, question} =
+        fake_question_with_choices(
+          %{voting_format: "single", voting_dates: [DateTime.utc_now()]},
+          [%{name: "A"}, %{name: "B"}],
+          current_user: fake_user!()
+        )
+
+      [a, b] = question.choices
+      voter = fake_user!()
+      other = fake_user!()
+
+      assert {:ok, _} = Votes.vote(other, question, [%{choice_id: a.id, weight: 1}])
+      assert {:ok, _} = Votes.vote(voter, question, [%{choice_id: a.id, weight: 1}])
+
+      old_id =
+        Votes.for_choice(a)
+        |> Enum.find_value(fn v -> if v.edge.subject_id == voter.id, do: v.id end)
+
+      assert is_binary(old_id)
+      assert Bonfire.Common.Config.repo().get(Bonfire.Poll.Vote, old_id)
+
+      assert {:ok, _} = Votes.vote(voter, question, [%{choice_id: b.id, weight: 1}])
+
+      # the replaced vote leaves no `Vote` row or pointer behind
+      assert Bonfire.Common.Config.repo().get(Bonfire.Poll.Vote, old_id) == nil
+      assert Bonfire.Common.Config.repo().get(Needle.Pointer, old_id) == nil
+
+      assert [%{edge: %{subject_id: other_id}}] = Votes.for_choice(a)
+      assert other_id == other.id
+      assert [%{edge: %{subject_id: voter_id}}] = Votes.for_choice(b)
+      assert voter_id == voter.id
+    end
+  end
+
+  describe "a vote always checks the :vote permission" do
+    test "a loaded question the voter cannot vote on is refused" do
+      {:ok, question} =
+        fake_question_with_choices(
+          %{voting_dates: [DateTime.utc_now()]},
+          [%{name: "A"}],
+          current_user: fake_user!(),
+          boundary: "mentions"
+        )
+
+      [choice] = question.choices
+      voter = fake_user!()
+
+      assert {:error, _} = Votes.vote(voter, question, [%{choice_id: choice.id, weight: 1}])
+      assert Votes.for_choice(choice) == []
     end
   end
 
