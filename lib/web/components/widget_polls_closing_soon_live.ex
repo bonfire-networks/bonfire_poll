@@ -37,7 +37,10 @@ defmodule Bonfire.Poll.Web.WidgetPollsClosingSoonLive do
   per-user cache of voted ids that `Votes.vote/4` writes; a miss counts as none voted).
   """
   def load(current_user, limit) do
-    %{polls: polls} = Questions.closing_soon_widget(current_user, limit)
+    # a failed load shows no polls, instead of taking the page down
+    %{polls: polls} =
+      Questions.closing_soon_widget(current_user, limit, guard: true, fallback: %{polls: []})
+
     voted_ids = Votes.cached_voted_question_ids(current_user)
 
     polls =
