@@ -251,7 +251,8 @@ defmodule Bonfire.Poll.Questions do
     now = DateTime.utc_now()
 
     query_base()
-    |> proload(created: [creator: [:profile, :character]])
+    # with the avatar, which each card's byline shows
+    |> proload(created: [creator: [:character, profile: [:icon]]])
     |> where([main_object: q], not is_nil(q.voting_dates))
     |> where([main_object: q], fragment("?[1]", q.voting_dates) <= ^now)
     |> where([main_object: q], fragment("?[2]", q.voting_dates) > ^now)

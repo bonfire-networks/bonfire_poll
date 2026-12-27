@@ -86,7 +86,7 @@
                       # poll question = the post body; its size and weight are preset tokens
                       "object_body px-4 prose-bonfire translatable prose break-normal max-w-none text-base-content",
                       "[font-size:var(--poll-question-size)] [line-height:var(--poll-question-leading)] [font-weight:var(--poll-question-weight)] [&_p]:[font:inherit] prose-p:my-1",
-                      "prose-hr:!my-2 prose-br:hidden",
+                      "prose-hr:!my-2",
                       # an image in the question stays short enough to keep the options in view (at its own size at most, whole: see `HtmlBodyPartsLive`)
                       "[&_article[data-media]_img]:max-h-80",
                       previewable_truncate: !@viewing_main_object
