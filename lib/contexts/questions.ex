@@ -242,19 +242,17 @@ defmodule Bonfire.Poll.Questions do
   Filters on `voting_dates[1] <= now < voting_dates[2]` so it also
   excludes polls still in their proposal phase.
 
-  Preloads the activity, author and origin for the dashboard preview.
-  Use `vote_counts_for_questions/1` for totals so a popular poll doesn't
-  load thousands of vote rows just to be counted.
+  Preloads the creator (for attribution). Vote counts are intentionally
+  *not* preloaded as `object_voted` — use `vote_counts_for_questions/1`
+  to fetch them as a single aggregate so a popular poll doesn't load
+  thousands of vote rows just to be counted.
   """
   def list_closing_soon(opts \\ [], limit \\ 3) do
     now = DateTime.utc_now()
 
     query_base()
-    |> proload([
-      :activity,
-      :peered,
-      created: [creator: {"creator_", [character: [:peered], profile: :icon]}]
-    ])
+    # with the avatar, which each card's byline shows
+    |> proload(created: [creator: [:character, profile: [:icon]]])
     |> where([main_object: q], not is_nil(q.voting_dates))
     |> where([main_object: q], fragment("?[1]", q.voting_dates) <= ^now)
     |> where([main_object: q], fragment("?[2]", q.voting_dates) > ^now)

@@ -74,53 +74,9 @@ defmodule Bonfire.Poll.Web.WidgetPollsClosingSoonLive do
   def poll_card_id(poll),
     do: deterministic_dom_id(__MODULE__, id(poll) || "no-id", "poll_preview")
 
-  @doc """
-  The poll's permalink, with the trailing `#` `ActivityLive` also appends (it
-  marks the URL as a same-page preview target rather than a navigation).
-  """
-  def poll_permalink(poll) do
-    case path(poll, [], preload_if_needed: false) do
-      permalink when is_binary(permalink) -> "#{permalink}#"
-      _ -> nil
-    end
-  end
-
   @doc "Title for the preview modal — the poll question, else a generic label."
   def poll_title(poll),
     do: e(QuestionLive.post_content(poll), :name, nil) || l("Poll")
-
-  @doc """
-  Assigns for the thread preview modal. Built by `ActivityLive` so this widget
-  can't drift from how the same modal opens from a feed — via `maybe_apply/4`
-  since `bonfire_ui_social` is not a dependency of this extension.
-
-  Pass the poll's activity along with the cached question. The thread header
-  uses the activity's subject ID to link the author's avatar.
-  """
-  def poll_preview_modal_assigns(poll, permalink) do
-    object_id = id(poll)
-    replied = e(poll, :replied, nil)
-    thread_id = e(replied, :thread_id, nil) || id(e(replied, :thread, nil))
-
-    maybe_apply(
-      Bonfire.UI.Social.ActivityLive,
-      :thread_preview_modal_assigns,
-      [thread_id, object_id, object_id, e(poll, :activity, nil), poll, nil],
-      fallback_return: [
-        thread_id: thread_id,
-        object_id: thread_id || object_id,
-        show: true,
-        loaded: true,
-        showing_within: :thread,
-        object: poll
-      ]
-    ) ++
-      [
-        post_id: thread_id || object_id,
-        current_url: permalink,
-        cw: false
-      ]
-  end
 
   @doc "The poll's author, from the `created` assoc proloaded by `Questions.list_closing_soon/2`."
   def poll_creator(poll), do: e(poll, :created, :creator, nil)

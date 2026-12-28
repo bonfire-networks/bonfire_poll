@@ -12,6 +12,6 @@
     showing_within={:page}
     title_open
     smart_input_component={Bonfire.Poll.Web.CreatePollLive}
-    smart_input_opts={[input_status: :draft]}
+    smart_input_opts={[create_object_type: :poll, input_status: :draft]}
   />
 </div>

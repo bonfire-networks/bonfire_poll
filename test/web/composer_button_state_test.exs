@@ -57,6 +57,22 @@ defmodule Bonfire.Poll.Web.ComposerButtonStateTest do
     assert submit_enabled?(persistent)
   end
 
+  test "without a connection, a poll doesn't promise that it is kept", %{conn: conn} do
+    persistent = open_poll_composer(conn)
+    type_question(persistent, "What shall we do?")
+
+    assert has_element?(persistent, "[data-role=composer_offline]", "You are offline.")
+    refute has_element?(persistent, "[data-role=composer_offline]", "Your text is kept.")
+  end
+
+  test "nor does the polls page's own composer", %{conn: conn} do
+    {:ok, view, _html} = live(conn, "/poll")
+    offline = "#smart_input_poll_content [data-role=composer_offline]"
+
+    assert has_element?(view, offline, "You are offline.")
+    refute has_element?(view, offline, "Your text is kept.")
+  end
+
   test "typing only an option (no question) enables the Post button", %{conn: conn} do
     persistent = open_poll_composer(conn)
 
