@@ -549,10 +549,11 @@ defmodule Bonfire.Poll.Questions do
 
   def ap_receive_activity(
         creator,
-        %{data: %{"type" => "Question"} = question_data} = activity,
+        %{data: %{"type" => type} = question_data} = activity,
         _object,
         extra_opts
-      ) do
+      )
+      when is_in(type, ["Question"]) do
     attrs =
       ap_question_attrs(question_data)
       |> put_ap_reply_to(question_data, question_data)
@@ -632,12 +633,13 @@ defmodule Bonfire.Poll.Questions do
     # Map ActivityPub fields to Bonfire schema fields
     choices =
       if options_key do
-        Enum.map(question_data[options_key], fn opt ->
+        # an option given only as an id or a `Link` has no text to show
+        for %{} = opt <- List.wrap(question_data[options_key]), opt["type"] != "Link" do
           %{
             post_content: %{name: opt["name"], summary: opt["summary"], html_body: opt["content"]},
             vote_count: opt["replies"]["totalItems"]
           }
-        end)
+        end
       else
         []
       end
