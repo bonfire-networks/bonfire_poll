@@ -17,7 +17,9 @@ defmodule Bonfire.Poll.Web.WidgetPollsClosingSoonLive do
     id: :polls_closing_soon,
     current_user_required: true,
     props: [limit: 3, widget_title: l("Polls closing soon")],
-    skeleton: :poll
+    skeleton: :poll,
+    description: l("Votes still open"),
+    empty_note: l("Shows once there is a poll")
   )
 
   alias Bonfire.Poll.Questions
